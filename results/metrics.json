@@ -46,5 +46,21 @@
     "cv_f1": null,
     "date": "2026-10-31",
     "notes": "Day 5; best epoch 4"
+  },
+  {
+    "model": "Embedding + LSTM (64 units)",
+    "accuracy": 0.5676,
+    "macro_f1": 0.5621,
+    "cv_f1": null,
+    "date": "2026-12-05",
+    "notes": "Day 6; best epoch 4"
+  },
+  {
+    "model": "Embedding + GRU (64 units)",
+    "accuracy": 0.5514,
+    "macro_f1": 0.4963,
+    "cv_f1": null,
+    "date": "2026-12-05",
+    "notes": "Day 6; best epoch 3"
   }
 ]

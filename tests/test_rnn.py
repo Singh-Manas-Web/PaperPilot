@@ -31,6 +31,14 @@ def test_parameter_count_matches_the_formulas():
     assert model.count_params() == 872
 
 
+@pytest.mark.parametrize("cell, recurrent", [("lstm", 4 * 4 * (4 + 8 + 1)),
+                                             ("gru", 3 * 4 * (4 + 8 + 2))])
+def test_lstm_and_gru_parameter_counts(cell, recurrent):
+    model = build_model(vocab_size=100, embed_dim=8, units=4, maxlen=10, cell=cell)
+    # Embedding 800 + recurrent layer + Dense 20; LSTM: 4 blocks, Keras GRU: 3 blocks + 2 biases
+    assert model.count_params() == 800 + recurrent + 20
+
+
 def test_outputs_are_probabilities_over_four_categories():
     model = build_model(vocab_size=50, embed_dim=4, units=4, maxlen=6)
     ids = np.random.randint(0, 50, size=(3, 6)).astype("int32")

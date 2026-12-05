@@ -5,16 +5,25 @@ Commands (run from the project folder, after training the model):
     python -m classic_nlp.evaluate lr      # TF-IDF + logistic regression (Day 3)
     python -m classic_nlp.evaluate ann     # TF-IDF + ANN (Day 4)
     python -m classic_nlp.evaluate rnn     # Embedding + SimpleRNN (Day 5)
+    python -m classic_nlp.evaluate lstm    # Embedding + LSTM (Day 6)
+    python -m classic_nlp.evaluate gru     # Embedding + GRU (Day 6)
 """
 import argparse
+import functools
 import importlib
 
 from sklearn.metrics import accuracy_score, classification_report, confusion_matrix, f1_score
 
 from classic_nlp.dataset import LABELS, load_splits
 
-# model name -> module that has a predict_labels(texts) function and a saved model
-MODELS = {"lr": "classic_nlp.baseline", "ann": "classic_nlp.ann", "rnn": "classic_nlp.rnn"}
+# model name -> (module with a predict_labels function, extra arguments for it)
+MODELS = {
+    "lr": ("classic_nlp.baseline", {}),
+    "ann": ("classic_nlp.ann", {}),
+    "rnn": ("classic_nlp.rnn", {"cell": "simple"}),
+    "lstm": ("classic_nlp.rnn", {"cell": "lstm"}),
+    "gru": ("classic_nlp.rnn", {"cell": "gru"}),
+}
 
 
 def report(y_true, y_pred, labels=LABELS):
@@ -33,7 +42,8 @@ def predictor(name):
     """The predict_labels function of a saved model (imports only that model's code)."""
     if name not in MODELS:
         raise ValueError(f"Unknown model '{name}'. Choose from: {', '.join(MODELS)}")
-    return importlib.import_module(MODELS[name]).predict_labels
+    module, kwargs = MODELS[name]
+    return functools.partial(importlib.import_module(module).predict_labels, **kwargs)
 
 
 def evaluate(name):
