@@ -1,0 +1,10 @@
+{
+  "vocabulary": 1404,
+  "test_pairs": 2357,
+  "test_loss": 5.7771,
+  "perplexity": 322.8,
+  "top1_accuracy": 0.1056,
+  "top5_accuracy": 0.2461,
+  "uniform_perplexity": 1404,
+  "best_epoch": 14
+}
