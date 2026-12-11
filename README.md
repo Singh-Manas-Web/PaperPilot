@@ -8,10 +8,40 @@ Built step by step over 28 days while learning NLP and Generative AI, from class
 
 | Version | Milestone | Status |
 |---|---|---|
-| v0.1 | Classic NLP: preprocessing, TF-IDF search, ANN/RNN/LSTM classifiers, Streamlit app | In progress |
+| v0.1 | Classic NLP: preprocessing, TF-IDF search, ANN/RNN/LSTM classifiers, Streamlit app | ✅ Released (`v0.1`) |
 | v0.2 | Chat with your papers (RAG with LangChain) | Planned |
 | v0.3 | Agents, tools and deployment | Planned |
 | v1.0 | Multi-agent system, knowledge graph, MCP server | Planned |
+
+## The v0.1 app
+
+![PaperPilot v0.1: classifying an abstract](docs/app_v0.1.png)
+
+`streamlit run app/1_Classic_NLP.py` opens a page with three tabs, all running on models trained from scratch on the abstracts (no LLMs yet):
+
+| Tab | Model |
+|---|---|
+| Classify an abstract | TF-IDF + logistic regression, or the bidirectional LSTM; shows the probability of each category |
+| Autocomplete a title | LSTM next-word model trained on paper titles: top-5 next words plus a greedy completion |
+| Keyword search | TF-IDF cosine-similarity search, with links to arXiv and each paper's top keywords |
+
+## Results (test set: the same 370 papers for every model)
+
+| Model | Test macro-F1 |
+|---|---|
+| TF-IDF + Logistic Regression | **0.794** |
+| TF-IDF + ANN (Dense 128) | 0.790 |
+| Embedding + BiLSTM (2 × 64 units) | 0.757 |
+| TF-IDF + Naive Bayes | 0.750 |
+| Embedding + LSTM (64 units) | 0.646 |
+| Embedding + GRU (64 units) | 0.496 |
+| Embedding + SimpleRNN (first 50 words) | 0.467 |
+| Embedding + SimpleRNN (200 words) | 0.256 |
+| Majority class | 0.106 |
+
+Full table with accuracy, cross-validation scores and dates: [results.md](results.md). Title autocomplete on held-out titles: top-5 accuracy 24.6%, perplexity 323 (guessing: 1,404).
+
+**Takeaways:** a linear model on TF-IDF features is still the best classifier for ~1,500 short documents. Among the sequence models, gates (LSTM) and reading in both directions (BiLSTM) each fixed a real failure, but embeddings learned from scratch on this little data can't beat TF-IDF. Pretrained models (Week 2) are the next step.
 
 ## Dataset
 
@@ -57,6 +87,9 @@ python -m classic_nlp.rnn train --cell lstm            # LSTM (or --cell gru) on
 python -m classic_nlp.evaluate lstm
 python -m classic_nlp.autocomplete train               # title autocomplete (LSTM next-word model)
 python -m classic_nlp.autocomplete suggest "large language"
+python -m classic_nlp.rnn train --cell bilstm          # bidirectional LSTM (best sequence model)
+python -m classic_nlp.evaluate bilstm
+streamlit run app/1_Classic_NLP.py                     # the v0.1 web app
 pytest -v                                              # run the tests
 ```
 
@@ -83,29 +116,33 @@ pytest -v                                              # run the tests
 Predicts a paper's arXiv category (cs.CL / cs.CR / cs.CV / cs.LG) from its cleaned abstract.
 
 - `classic_nlp/dataset.py` creates **one stratified 80/20 train/test split** (seed 42), saved to `data/processed/split.csv`, so every model in this project is evaluated on the same papers.
-- `classic_nlp/baseline.py` compares a majority-class dummy, TF-IDF + Naive Bayes and TF-IDF + Logistic Regression 
+- `classic_nlp/baseline.py` compares a majority-class dummy, TF-IDF + Naive Bayes and TF-IDF + Logistic Regression (`class_weight="balanced"`), using 5-fold cross-validation on the training set and macro-F1 on the test set.
 - `classic_nlp/ann.py` trains a neural network with Keras: TF-IDF → Dense(128, ReLU) → Dropout(0.5) → Dense(4, softmax), with early stopping on a stratified validation set carved from the training papers. It reached 100% training accuracy but tied logistic regression on the test set (macro-F1 0.790 vs 0.794), making the same cs.CL/cs.LG mistakes. The limit is the bag-of-words features and the cross-listed labels, not model size.
 - `classic_nlp/sequences.py` turns cleaned abstracts into fixed-length integer sequences: a vocabulary built from training papers only (words seen at least twice; 0 = padding, 1 = unknown word), padded at the front to 200 words.
 - `classic_nlp/rnn.py` trains Embedding(64) → SimpleRNN(64) → Dense(4, softmax). Reading up to 200 words, it scored at chance (macro-F1 0.256): gradients vanished before reaching the topic words at the start of each abstract, so it memorised the training set instead. Reading only the first 50 words (`--maxlen 50`) raised macro-F1 to 0.467, which supports that explanation, but it still trails logistic regression (0.794), because 1,258 papers are too few to learn word embeddings from scratch.
-- With `--cell lstm` or `--cell gru`, the same pipeline uses an LSTM or a GRU. Reading all 200 words, the LSTM reached macro-F1 0.562 and the GRU 0.496, against 0.256 for the SimpleRNN: the gated cell state carries the topic words from the start of each abstract to the output, which confirms the vanishing-gradient explanation. Both still trail logistic regression (0.794), because the embeddings are learned from only 1,258 papers.
-- `classic_nlp/evaluate.py` prints the same per-category report and confusion matrix for any saved model (`lr`, `ann`, `rnn`), so every model is judged by identical code.
-(`class_weight="balanced"`), using 5-fold cross-validation on the training set and macro-F1 on the test set.
+- With `--cell lstm` or `--cell gru`, the same pipeline uses an LSTM or a GRU. Reading all 200 words, the GRU reached macro-F1 0.496 and the LSTM 0.562 (Day 6), against 0.256 for the SimpleRNN: the gated cell state carries the topic words from the start of each abstract to the output, which confirms the vanishing-gradient explanation. Retrained on Day 7 with a newer TensorFlow, the LSTM scored 0.646.
+- With `--cell bilstm`, a second LSTM reads each abstract right to left and the two final states are concatenated (128 numbers). In the same environment as that LSTM rerun, this raised macro-F1 from 0.646 to **0.757**: reading backwards, the topic words at the start of the abstract are the last thing the model sees. It still trails logistic regression (0.794), because the embeddings are learned from only 1,258 papers; its remaining errors are the same cs.CL ↔ cs.LG confusions.
+- `classic_nlp/evaluate.py` prints the same per-category report and confusion matrix for any saved model (`lr`, `ann`, `rnn`, `lstm`, `gru`, `bilstm`), so every model is judged by identical code.
 - `classic_nlp/results.py` records every model's scores in `results/metrics.json` and renders **[results.md](results.md)**.
 
 ## Title autocomplete (LSTM language model)
 
-`classic_nlp/autocomplete.py` trains an LSTM next-word model on the titles of the training papers (Embedding 64 → LSTM 128 → softmax over 1,404 words) and suggests the 5 most likely next words. Titles are split like the papers, so the 370 test titles are never seen in training. On them it reaches a perplexity of 323 (uniform guessing: 1,404), top-1 accuracy 10.6% and top-5 accuracy 24.6% (`results/autocomplete.json`). Frequent phrases work well ("large language" → "models", 81%); words rare in the training titles fall back to generic suggestions.
+`classic_nlp/autocomplete.py` trains an LSTM next-word model on the titles of the training papers (Embedding 64 → LSTM 128 → softmax over 1,404 words) and suggests the 5 most likely next words. Titles are split like the papers, so the 370 test titles are never seen in training. On them it reaches a perplexity of 323 (uniform guessing: 1,404), top-1 accuracy 10.6% and top-5 accuracy 24.6% (`results/autocomplete.json`). Frequent phrases work well ("large language" → "models", 81%); words rare in the training titles fall back to generic suggestions. Greedy completion can repeat words ("large language models models for"), a known weakness of always taking the most likely word.
+
 
 ## Project structure
 
 ```
 paperpilot/
+├── app/               # Streamlit app (1_Classic_NLP.py)
 ├── classic_nlp/       # Week 1: preprocessing, TF-IDF search, Word2Vec, classifiers
+├── docs/              # screenshots
 ├── scripts/           # data download
 ├── tests/             # pytest tests
 ├── pytest.ini
 ├── data/              # gitignored: raw and processed data
-├── models/            # gitignored: saved TF-IDF, Word2Vec and classifier models├── requirements.txt
+├── models/            # gitignored: saved TF-IDF, Word2Vec and classifier models
+├── requirements.txt
 ├── results/           # metrics.json (classifier scores) + autocomplete.json
 ├── results.md         # results table
 └── PROGRESS.md        # daily log
