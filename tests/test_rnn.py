@@ -39,6 +39,13 @@ def test_lstm_and_gru_parameter_counts(cell, recurrent):
     assert model.count_params() == 800 + recurrent + 20
 
 
+def test_bilstm_doubles_the_lstm_and_the_dense_input():
+    model = build_model(vocab_size=100, embed_dim=8, units=4, maxlen=10, cell="bilstm")
+    # Embedding 800 + two LSTMs 2*4*4*(4+8+1) = 416 + Dense on 8 inputs 8*4+4 = 36
+    assert model.count_params() == 800 + 416 + 36
+    assert model.layers[1].output.shape[-1] == 8            # [forward ; backward]
+
+
 def test_outputs_are_probabilities_over_four_categories():
     model = build_model(vocab_size=50, embed_dim=4, units=4, maxlen=6)
     ids = np.random.randint(0, 50, size=(3, 6)).astype("int32")

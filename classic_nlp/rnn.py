@@ -1,14 +1,15 @@
 """
-Recurrent paper-category classifiers (Days 5-6 of the roadmap).
+Recurrent paper-category classifiers (Days 5-7 of the roadmap).
 
-word IDs -> Embedding(vocab, 64, mask_zero) -> SimpleRNN / LSTM / GRU (64) -> Dropout(0.3)
-         -> Dense(4, softmax)
+word IDs -> Embedding(vocab, 64, mask_zero) -> SimpleRNN / LSTM / GRU (64)
+            or Bidirectional(LSTM(64)) -> Dropout(0.3) -> Dense(4, softmax)
 
 Commands (run from the project folder):
     python -m classic_nlp.rnn train                          # SimpleRNN, up to 200 words
     python -m classic_nlp.rnn train --maxlen 50              # SimpleRNN, first 50 words
     python -m classic_nlp.rnn train --cell lstm              # LSTM, up to 200 words
     python -m classic_nlp.rnn train --cell gru               # GRU, up to 200 words
+    python -m classic_nlp.rnn train --cell bilstm            # BiLSTM, up to 200 words
     python -m classic_nlp.rnn predict --cell lstm "We propose a lattice-based scheme..."
 """
 import argparse
@@ -29,10 +30,12 @@ from classic_nlp.sequences import MAXLEN, build_vocab, encode, load_vocab, save_
 
 ROOT = Path(__file__).resolve().parents[1]
 VOCAB_FILE = ROOT / "models" / "rnn_vocab.json"
-CELLS = ["simple", "lstm", "gru"]
+CELLS = ["simple", "lstm", "gru", "bilstm"]
 NAMES = {"simple": "Embedding + SimpleRNN (64 units)",
          "lstm": "Embedding + LSTM (64 units)",
-         "gru": "Embedding + GRU (64 units)"}
+         "gru": "Embedding + GRU (64 units)",
+         "bilstm": "Embedding + BiLSTM (2 x 64 units)"}
+DAY = {"simple": 5, "lstm": 6, "gru": 6, "bilstm": 7}     # roadmap day, for results.md
 
 
 def model_file(cell):
@@ -46,11 +49,16 @@ def build_model(vocab_size, embed_dim=64, units=64, dropout=0.3, n_classes=len(L
     import keras
     from keras import layers
 
-    recurrent = {"simple": layers.SimpleRNN, "lstm": layers.LSTM, "gru": layers.GRU}[cell]
+    recurrent = {"simple": layers.SimpleRNN, "lstm": layers.LSTM, "gru": layers.GRU,
+                 "bilstm": layers.LSTM}[cell]
+    reader = recurrent(units)                                      # tanh inside (default)
+    if cell == "bilstm":
+        # a second LSTM reads right -> left; outputs [forward ; backward] = 2 * units numbers
+        reader = layers.Bidirectional(reader)
     model = keras.Sequential([
         keras.Input(shape=(maxlen,), dtype="int32"),
         layers.Embedding(vocab_size, embed_dim, mask_zero=True),   # ID 0 = padding, skipped
-        recurrent(units),                                          # tanh inside (default)
+        reader,
         layers.Dropout(dropout),
         layers.Dense(n_classes, activation="softmax"),
     ])
@@ -95,8 +103,7 @@ def train(epochs=30, batch_size=32, patience=3, seed=42, maxlen=MAXLEN, cell="si
     pred = model.predict(X_test, verbose=0).argmax(axis=1)
     acc, f1 = report(y_test, pred)
     name = NAMES[cell] if maxlen == MAXLEN else f"{NAMES[cell][:-1]}, first {maxlen} words)"
-    results.record(name, acc, f1, notes=f"Day {5 if cell == 'simple' else 6}; "
-                                        f"best epoch {best_epoch}")
+    results.record(name, acc, f1, notes=f"Day {DAY[cell]}; best epoch {best_epoch}")
     print(f"\nTest accuracy {acc:.3f}   Test macro-F1 {f1:.3f}")
 
     model_file(cell).parent.mkdir(parents=True, exist_ok=True)
@@ -106,23 +113,26 @@ def train(epochs=30, batch_size=32, patience=3, seed=42, maxlen=MAXLEN, cell="si
           "scores written to results.md")
 
 
-def predict_labels(texts, cell="simple"):
-    """Category IDs for already-cleaned texts (used by classic_nlp.evaluate)."""
+def predict_proba(texts, cell="simple", model=None, vocab=None):
+    """Category probabilities (n_texts, 4) for already-cleaned texts.
+    Pass an already-loaded model and vocab to avoid reloading them (the Streamlit app does)."""
     import keras
 
-    model = keras.models.load_model(model_file(cell))
+    model = model or keras.models.load_model(model_file(cell))
+    vocab = vocab or load_vocab(VOCAB_FILE)
     maxlen = model.input_shape[1]                       # the length it was trained with
-    x = encode(texts, load_vocab(VOCAB_FILE), maxlen)
-    return model.predict(x, verbose=0).argmax(axis=1)
+    return model.predict(encode(texts, vocab, maxlen), verbose=0)
+
+
+def predict_labels(texts, cell="simple"):
+    """Category IDs for already-cleaned texts (used by classic_nlp.evaluate)."""
+    return predict_proba(texts, cell).argmax(axis=1)
 
 
 def predict(text, cell="simple"):
-    import keras
     from classic_nlp.preprocess import preprocess      # loads NLTK only when needed
 
-    model = keras.models.load_model(model_file(cell))
-    x = encode([" ".join(preprocess(text))], load_vocab(VOCAB_FILE), model.input_shape[1])
-    probs = model.predict(x, verbose=0)[0]
+    probs = predict_proba([" ".join(preprocess(text))], cell)[0]
     for k in np.argsort(probs)[::-1]:
         print(f"  {LABELS[k]}  {probs[k]:.3f}")
 

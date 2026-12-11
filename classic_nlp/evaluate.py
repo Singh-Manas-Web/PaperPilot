@@ -7,6 +7,7 @@ Commands (run from the project folder, after training the model):
     python -m classic_nlp.evaluate rnn     # Embedding + SimpleRNN (Day 5)
     python -m classic_nlp.evaluate lstm    # Embedding + LSTM (Day 6)
     python -m classic_nlp.evaluate gru     # Embedding + GRU (Day 6)
+    python -m classic_nlp.evaluate bilstm  # Embedding + bidirectional LSTM (Day 7)
 """
 import argparse
 import functools
@@ -23,6 +24,7 @@ MODELS = {
     "rnn": ("classic_nlp.rnn", {"cell": "simple"}),
     "lstm": ("classic_nlp.rnn", {"cell": "lstm"}),
     "gru": ("classic_nlp.rnn", {"cell": "gru"}),
+    "bilstm": ("classic_nlp.rnn", {"cell": "bilstm"}),
 }
 
 
